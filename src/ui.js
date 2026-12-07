@@ -123,6 +123,7 @@ export function createUI(canvas, world, controls, audio) {
     setText($('#text-title'), text.textTitle)
     setText(boost, text.boost)
     setText(resume, text.resume)
+    setText($('#mobile-note'), text.mobile)
     paintBoot()
     paintEnter()
     paintSound()
@@ -654,6 +655,12 @@ export function createUI(canvas, world, controls, audio) {
     showTextOnly() {
       hideBoot()
       openTextPage(true)
+    },
+    showMobile() {
+      document.body.classList.add('is-mobile')
+      hideBoot()
+      gate.hidden = true
+      $('#mobile').hidden = false
     },
   }
 }

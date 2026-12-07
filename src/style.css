@@ -208,6 +208,38 @@ button, a { font-family: inherit; }
   cursor: pointer;
 }
 
+/* ---------------------------------------------------------------- mobile */
+
+#mobile {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 88px 24px 24px;
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(255, 243, 214, 0.12), transparent 42%),
+    linear-gradient(180deg, #3a2414 0%, #2a1c14 55%, #1c120c 100%);
+  text-align: center;
+}
+
+#mobile h1 {
+  margin: 0;
+  font-size: clamp(36px, 6vw, 56px);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+#mobile-note {
+  margin: 16px auto 0;
+  max-width: 420px;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+body.is-mobile #top { z-index: 40; }
+
 /* ---------------------------------------------------------------- boot */
 
 #boot {

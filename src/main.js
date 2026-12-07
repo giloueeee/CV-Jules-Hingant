@@ -7,6 +7,14 @@ import { createAudio } from './audio.js'
 const canvas = document.querySelector('#view')
 const audio = createAudio()
 
+// A phone or tablet has no mouse to look with. A trackpad still counts as a laptop.
+function onMobile() {
+  const ua = navigator.userAgent || ''
+  if (/Android|iPhone|iPod|Windows Phone|IEMobile|Opera Mini/i.test(ua)) return true
+  if (/iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return true
+  return window.matchMedia('(hover: none) and (pointer: coarse)').matches
+}
+
 function createRenderer() {
   try {
     // MSAA at 1868×882 is too expensive on Intel UHD. Edges stay from the 1× pixel ratio.
@@ -25,13 +33,16 @@ function createRenderer() {
   }
 }
 
-const renderer = createRenderer()
-
-if (!renderer) {
-  // No WebGL: the whole CV is still readable as text.
-  createUI(canvas, null, null, null).showTextOnly()
+if (onMobile()) {
+  createUI(canvas, null, null, null).showMobile()
 } else {
-  start(renderer)
+  const renderer = createRenderer()
+  if (!renderer) {
+    // No WebGL: the whole CV is still readable as text.
+    createUI(canvas, null, null, null).showTextOnly()
+  } else {
+    start(renderer)
+  }
 }
 
 function start(renderer) {
