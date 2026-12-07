@@ -1,3 +1,5 @@
-# Jules Hingant — CV 3D
-
-[Ouvrir le jeu](https://giloueeee.github.io/CV-mini-game/)
+# CV thème dune - Jules Hingant
+<p align="center">
+  <img src="public/images/Landingpage.jpg" width="450" />
+</p>
+Lien du jeu => (https://giloueeee.github.io/CV-mini-game/)
