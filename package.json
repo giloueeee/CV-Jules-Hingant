@@ -1,0 +1,19 @@
+{
+  "name": "cv-mini-game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "bake": "node scripts/bake-dunes.mjs",
+    "bake:mountains": "py -3 scripts/bake-mountains.py",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.11"
+  }
+}
