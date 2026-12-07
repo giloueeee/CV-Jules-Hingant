@@ -88,12 +88,15 @@ export function createUI(canvas, world, controls, audio) {
   }
 
   function lockPointer() {
-    if (wallFocus) return
-    if (!world || !canvas.requestPointerLock) return
+    if (wallFocus) return false
+    if (!world || !canvas.requestPointerLock) return false
     try {
       const request = canvas.requestPointerLock()
       request?.catch?.(() => {})
-    } catch { /* drag-look still works */ }
+      return true
+    } catch {
+      return false
+    }
   }
 
   function releasePointer() {
@@ -485,12 +488,17 @@ export function createUI(canvas, world, controls, audio) {
     setSound(!soundOn)
     soundButton.blur()
   })
-  enterButton.addEventListener('click', () => {
-    if (!ready || started) return
+  function begin() {
+    if (!ready || started || textOpen) return
     started = true
     gate.hidden = true
     if (soundOn) audio?.setEnabled(true)
     lockPointer()
+  }
+
+  enterButton.addEventListener('click', begin)
+  canvas.addEventListener('wantlock', (event) => {
+    if (!started || blocksPlay() || wallFocus || !lockPointer()) event.preventDefault()
   })
   openText.addEventListener('click', () => openTextPage(false))
   $('#close').addEventListener('click', closeCard)
@@ -558,18 +566,22 @@ export function createUI(canvas, world, controls, audio) {
       return
     }
     hoverHit = world.pick(event.clientX, event.clientY)
-    canvas.style.cursor = hoverHit ? 'pointer' : 'default'
+    canvas.style.cursor = panelFocus || hoverHit ? 'pointer' : 'default'
   })
 
   canvas.addEventListener('looktap', (event) => {
     if (blocksPlay() || !world) return
+    // A close-up of a picture or a text plate is left by any click.
+    if (panelFocus) {
+      backToWall()
+      return
+    }
     const locked = isLocked()
     const x = locked ? window.innerWidth / 2 : event.detail.x
     const y = locked ? window.innerHeight / 2 : event.detail.y
     const hit = world.pick(x, y)
     if (wallFocus) {
       if (hit && WALL_OF[hit.id]) tryActivate(hit.id, hit)
-      else if (panelFocus) backToWall()
       else leaveWall()
       return
     }
@@ -603,7 +615,8 @@ export function createUI(canvas, world, controls, audio) {
     const text = copy()
     const showPrompt = started && !busy && (targetId || wallFocus)
     setHidden(prompt, !showPrompt)
-    if (hoverHit?.cv) setText(prompt, `${entries.about.actions[0].label[lang]}  ·  ${text.prompt}`)
+    if (panelFocus) setText(prompt, text.backToWall)
+    else if (hoverHit?.cv) setText(prompt, `${entries.about.actions[0].label[lang]}  ·  ${text.prompt}`)
     else if (wallFocus && !targetId) setText(prompt, text.inspectHint)
     else if (targetId === 'wall-left' || targetId === 'wall-right') setText(prompt, text.inspectWall)
     else if (targetId === 'jetpack') setText(prompt, text.takeJetpack)

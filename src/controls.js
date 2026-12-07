@@ -63,13 +63,24 @@ export function createControls(camera, world, baseFov = camera.fov) {
   const held = (codes) => codes.some((code) => keys.has(code))
 
   function bindLook(surface) {
+    // A laptop trackpad click usually moves a few pixels, so waiting for a
+    // still click meant the first press never captured the mouse.
+    let captureGesture = false
     surface.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return
+      const wasLocked = document.pointerLockElement === surface
+      captureGesture = false
+      if (!wasLocked && !inspect) {
+        const request = new CustomEvent('wantlock', { cancelable: true })
+        surface.dispatchEvent(request)
+        captureGesture = !request.defaultPrevented
+      }
       dragging = true
       moved = 0
       lastX = event.clientX
       lastY = event.clientY
-      surface.setPointerCapture?.(event.pointerId)
+      // Pointer capture and pointer lock cancel each other.
+      if (!captureGesture) surface.setPointerCapture?.(event.pointerId)
     })
     surface.addEventListener('pointermove', (event) => {
       const locked = document.pointerLockElement === surface
@@ -90,13 +101,15 @@ export function createControls(camera, world, baseFov = camera.fov) {
     })
     surface.addEventListener('pointerup', (event) => {
       const wasDrag = moved > 8
+      const capturing = captureGesture
       dragging = false
+      captureGesture = false
       surface.releasePointerCapture?.(event.pointerId)
-      if (!wasDrag) {
-        surface.dispatchEvent(new CustomEvent('looktap', {
-          detail: { x: event.clientX, y: event.clientY },
-        }))
-      }
+      // The press that captures the mouse is not also a click on the world.
+      if (capturing || wasDrag) return
+      surface.dispatchEvent(new CustomEvent('looktap', {
+        detail: { x: event.clientX, y: event.clientY },
+      }))
     })
     surface.addEventListener('contextmenu', (event) => event.preventDefault())
   }
