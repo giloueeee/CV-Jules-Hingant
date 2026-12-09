@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { HORIZON } from './terrain.js'
 import { createWorld } from './world.js'
 import { createControls } from './controls.js'
 import { createUI } from './ui.js'
@@ -27,6 +28,7 @@ function createRenderer() {
     // The sun does not move. Bake the map, then leave it.
     renderer.shadowMap.autoUpdate = false
     renderer.shadowMap.needsUpdate = true
+    renderer.setClearColor(HORIZON, 1)
     return renderer
   } catch {
     return null
@@ -59,11 +61,7 @@ function start(renderer) {
   ui = createUI(canvas, world, controls, audio)
   controls.bindLook(canvas)
 
-  const maxRatio = Math.min(window.devicePixelRatio || 1, 1.75)
-  const minRatio = 0.6
-  let ratio = maxRatio
-  let frames = 0
-  let elapsed = 0
+  const ratio = Math.min(window.devicePixelRatio || 1, 1.25)
 
   function resize() {
     renderer.setPixelRatio(ratio)
@@ -73,23 +71,6 @@ function start(renderer) {
   }
   window.addEventListener('resize', resize)
   resize()
-
-  function adapt(dt) {
-    if (dt > 0.25) return
-    frames += 1
-    elapsed += dt
-    if (frames < 60) return
-    const average = elapsed / frames
-    frames = 0
-    elapsed = 0
-    let next = ratio
-    if (average > 0.026 && ratio > minRatio) next = Math.max(minRatio, ratio - 0.25)
-    else if (average < 0.0145 && ratio < maxRatio) next = Math.min(maxRatio, ratio + 0.25)
-    if (next !== ratio) {
-      ratio = next
-      resize()
-    }
-  }
 
   let last = performance.now()
   function frame(now) {
@@ -111,7 +92,6 @@ function start(renderer) {
         ui.setReady()
       }
     }
-    adapt(raw)
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)

@@ -741,7 +741,7 @@ if (farW < 0.998 && closeW < 0.98) {
   col = mix(col, texture2D(midMap, vMapUv).rgb, 1.0 - farW);
 }
 if (closeW > 0.002) {
-  col = mix(col, texture2D(detailMap, vMapUv, (1.0 - closeW) * 6.0).rgb, closeW);
+  col = mix(col, texture2D(detailMap, vMapUv).rgb, closeW);
 }
 diffuseColor.rgb = col;`)
         .replace('#include <normal_fragment_maps>', `#ifdef USE_NORMALMAP_TANGENTSPACE
@@ -750,7 +750,7 @@ if (farW < 0.998 && closeW < 0.98) {
   mapN = mix(mapN, texture2D(midNormalMap, vNormalMapUv).xyz * 2.0 - 1.0, 1.0 - farW);
 }
 if (closeW > 0.002) {
-  mapN = mix(mapN, texture2D(detailNormalMap, vNormalMapUv, (1.0 - closeW) * 6.0).xyz * 2.0 - 1.0, closeW);
+  mapN = mix(mapN, texture2D(detailNormalMap, vNormalMapUv).xyz * 2.0 - 1.0, closeW);
 }
 mapN.xy *= normalScale;
 normal = normalize(tbn * mapN);
@@ -760,10 +760,10 @@ if (farW < 0.998 && closeW < 0.98) {
   roughnessFactor = mix(roughnessFactor, roughness * texture2D(midRoughnessMap, vRoughnessMapUv).g, 1.0 - farW);
 }
 if (closeW > 0.002) {
-  roughnessFactor = mix(roughnessFactor, roughness * texture2D(detailRoughnessMap, vRoughnessMapUv, (1.0 - closeW) * 6.0).g, closeW);
+  roughnessFactor = mix(roughnessFactor, roughness * texture2D(detailRoughnessMap, vRoughnessMapUv).g, closeW);
 }`)
     }
-    material.customProgramCacheKey = () => 'mountain-detail-tri'
+    material.customProgramCacheKey = () => 'mountain-detail-tri-nobias'
 
     // Close maps only while standing in the close disc. Mid maps stay on.
     const DETAIL_REACH = GROUND_DETAIL + 10

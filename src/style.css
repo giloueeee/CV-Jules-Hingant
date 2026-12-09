@@ -28,6 +28,7 @@ html, body, #app {
   display: block;
   width: 100%;
   height: 100%;
+  background: #dfba88;
 }
 
 #ui {
