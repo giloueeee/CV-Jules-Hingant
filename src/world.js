@@ -1577,16 +1577,18 @@ export function createWorld(manager, getLang, options = {}) {
     return foot > 0.5 && jetpackOn
   }
 
-  function support(x, z, fromFoot, toFoot) {
+  function support(x, z, fromFoot, toFoot, grounded = true) {
     const dune = desertAt(x, z)
     // Stay on the dune underfoot, including walking up it. A long fall still
-    // has to reach the sand before it counts.
-    if (dune != null && fromFoot >= dune - 1.6 && fromFoot <= dune + 0.5 && toFoot <= fromFoot + 0.05) return dune
+    // has to reach the sand before it counts. In the air, only crossing the
+    // surface counts as a landing.
+    if (grounded && dune != null && fromFoot >= dune - 1.6 && fromFoot <= dune + 0.5 && toFoot <= fromFoot + 0.05) return dune
     let stand = null
     const consider = (floor) => {
       const lands = toFoot <= floor + 0.04 && fromFoot + 0.02 >= floor
-      const stepUp = floor > fromFoot && floor <= fromFoot + 1.2 && toFoot <= fromFoot + 0.05
-      if ((lands || stepUp) && (stand == null || floor > stand)) stand = floor
+      const stepUp = grounded && floor > fromFoot && floor <= fromFoot + 1.2 && toFoot <= fromFoot + 0.05
+      const stepDown = grounded && floor < fromFoot && floor >= fromFoot - 1.2 && toFoot <= fromFoot + 0.05
+      if ((lands || stepUp || stepDown) && (stand == null || floor > stand)) stand = floor
     }
     for (const floor of floorsHere(x, z)) consider(floor)
     for (const hull of hulls) {

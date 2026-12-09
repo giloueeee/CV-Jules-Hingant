@@ -105,6 +105,15 @@ export function createUI(canvas, world, controls, audio) {
     if (document.pointerLockElement) document.exitPointerLock()
   }
 
+  // Pointer lock hides the system cursor. The wall view needs it for clicking.
+  function showCursor() {
+    canvas.style.cursor = panelFocus ? 'pointer' : 'default'
+  }
+
+  function hideCursor() {
+    canvas.style.cursor = 'none'
+  }
+
   // ------------------------------------------------------------ chrome
 
   function renderChrome() {
@@ -398,18 +407,22 @@ export function createUI(canvas, world, controls, audio) {
     panelFocus = null
     hoverHit = null
     releasePointer()
+    showCursor()
   }
 
   function focusPanel(id) {
     if (!lookAt(id)) return
     wallFocus = WALL_OF[id] || wallFocus
     panelFocus = id
+    releasePointer()
+    showCursor()
   }
 
   function backToWall() {
     if (!wallFocus) return
     panelFocus = null
     lookAt(wallFocus)
+    showCursor()
   }
 
   function leaveWall() {
@@ -417,6 +430,7 @@ export function createUI(canvas, world, controls, audio) {
     panelFocus = null
     wallFocus = null
     hoverHit = null
+    hideCursor()
     controls?.setInspect(null)
     if (started && !blocksPlay()) lockPointer()
   }
@@ -565,13 +579,14 @@ export function createUI(canvas, world, controls, audio) {
 
   document.addEventListener('pointerlockchange', () => {
     if (isLocked()) lockedOnce = true
+    else if (wallFocus) showCursor()
   })
 
   canvas.addEventListener('pointermove', (event) => {
     pointer = { x: event.clientX, y: event.clientY }
     if (!wallFocus || blocksPlay() || !world) {
       hoverHit = null
-      if (!wallFocus) canvas.style.cursor = ''
+      if (!wallFocus && started && !blocksPlay()) hideCursor()
       return
     }
     hoverHit = world.pick(event.clientX, event.clientY)
@@ -621,7 +636,7 @@ export function createUI(canvas, world, controls, audio) {
     lookAtHit = aimed
     targetId = aimed?.id || null
     world.setActive(targetId)
-    if (!wallFocus) canvas.style.cursor = ''
+    if (!wallFocus && started && !busy) hideCursor()
 
     const text = copy()
     const showPrompt = started && !busy && (targetId || wallFocus)

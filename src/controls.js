@@ -66,6 +66,12 @@ export function createControls(camera, world, baseFov = camera.fov) {
     // A laptop trackpad click usually moves a few pixels, so waiting for a
     // still click meant the first press never captured the mouse.
     let captureGesture = false
+    // Chrome reports a huge movement on the event that captures the pointer.
+    // Applying it, even clamped, yaws the view by a noticeable snap.
+    let skipLockedLook = 0
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === surface) skipLockedLook = 2
+    })
     surface.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return
       const wasLocked = document.pointerLockElement === surface
@@ -90,10 +96,12 @@ export function createControls(camera, world, baseFov = camera.fov) {
       if (!locked) {
         lastX = event.clientX
         lastY = event.clientY
+      } else if (skipLockedLook > 0) {
+        skipLockedLook -= 1
+        return
+      } else if (Math.abs(dx) > 90 || Math.abs(dy) > 90) {
+        return
       }
-      // Some browsers emit one huge movement when the lock engages.
-      dx = Math.max(-160, Math.min(160, dx))
-      dy = Math.max(-160, Math.min(160, dy))
       moved += Math.abs(dx) + Math.abs(dy)
       yaw -= dx * SENSITIVITY
       pitch = Math.max(-1.05, Math.min(1.05, pitch - dy * SENSITIVITY))
@@ -163,14 +171,19 @@ export function createControls(camera, world, baseFov = camera.fov) {
     const jumped = space && !spaceWas && grounded
     spaceWas = space
     const thrust = world.hasJetpack() && space && !grounded
+    // A fall still lands at once. A small change of ground eases in, so a
+    // stepped surface does not pop the camera.
+    const takeGround = (stand) => {
+      const gap = stand - foot
+      if (gap < -0.45 || gap > 0.45) foot = stand
+      else foot += gap * (1 - Math.exp(-28 * dt))
+      rise = 0
+      lastSafe = { x: pos.x, z: pos.z, foot }
+    }
     if (!thrust && rise <= 0 && foot < 0.5) {
       const floors = world.floorsAt(pos.x, pos.z)
       const rock = floors.length ? Math.max(...floors) : 0
-      if (rock > foot + 0.6) {
-        foot = rock
-        rise = 0
-        lastSafe = { x: pos.x, z: pos.z, foot }
-      }
+      if (rock > foot + 0.6) takeGround(rock)
     }
     if (jumped) rise = JUMP
     else if (thrust) rise += (JET_SPEED - rise) * (1 - Math.exp(-9 * dt))
@@ -184,11 +197,9 @@ export function createControls(camera, world, baseFov = camera.fov) {
         rise = 0
       }
     }
-    const stand = rise > 0 ? null : world.support(pos.x, pos.z, foot, nextFoot)
+    const stand = rise > 0 ? null : world.support(pos.x, pos.z, foot, nextFoot, grounded)
     if (stand != null) {
-      foot = stand
-      rise = 0
-      lastSafe = { x: pos.x, z: pos.z, foot }
+      takeGround(stand)
     } else {
       foot = nextFoot
       // Below the basin, not merely below the plateau. The desert floor is under 0.

@@ -30,6 +30,41 @@ export function measureFootprint(root, cell = 0.5, inset = 1) {
     if (h <= 0.6 && h > walk[k]) walk[k] = h
     if (h > 0.8 && h < 2) wall[k] = 1
   }
+  // Edges alone leave the middle of a floor slab empty, so the first steps
+  // inside drop through until a later cell has a sample.
+  const paintFloor = (a, b, c) => {
+    const ux = b.x - a.x
+    const uy = b.y - a.y
+    const uz = b.z - a.z
+    const vx = c.x - a.x
+    const vy = c.y - a.y
+    const vz = c.z - a.z
+    const nx = uy * vz - uz * vy
+    const ny = uz * vx - ux * vz
+    const nz = ux * vy - uy * vx
+    const len = Math.hypot(nx, ny, nz)
+    const det = ux * vz - uz * vx
+    if (len < 1e-6 || Math.abs(det) < 1e-4 || Math.abs(ny) / len < 0.45) return
+    const c0 = Math.max(0, Math.floor((Math.min(a.x, b.x, c.x) - minX) / cell))
+    const c1 = Math.min(cols - 1, Math.floor((Math.max(a.x, b.x, c.x) - minX) / cell))
+    const r0 = Math.max(0, Math.floor((Math.min(a.z, b.z, c.z) - minZ) / cell))
+    const r1 = Math.min(rows - 1, Math.floor((Math.max(a.z, b.z, c.z) - minZ) / cell))
+    for (let row = r0; row <= r1; row += 1) {
+      for (let col = c0; col <= c1; col += 1) {
+        const wx = minX + (col + 0.5) * cell - a.x
+        const wz = minZ + (row + 0.5) * cell - a.z
+        const s = (wx * vz - wz * vx) / det
+        const t = (wz * ux - wx * uz) / det
+        if (s < -0.02 || t < -0.02 || s + t > 1.02) continue
+        const h = a.y + s * uy + t * vy - base
+        if (h < -0.05 || h > 0.6) continue
+        const k = row * cols + col
+        cover[k] = 1
+        if (h > top[k]) top[k] = h
+        if (h > walk[k]) walk[k] = h
+      }
+    }
+  }
 
   const a = new THREE.Vector3()
   const b = new THREE.Vector3()
@@ -41,10 +76,11 @@ export function measureFootprint(root, cell = 0.5, inset = 1) {
     const triangles = (index ? index.count : position.count) / 3
     const corner = (i, v) => v.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld)
     for (let t = 0; t < triangles; t += 1) {
-      corner(t * 3, a)
-      corner(t * 3 + 1, b)
-      corner(t * 3 + 2, c)
-      for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+        corner(t * 3, a)
+        corner(t * 3 + 1, b)
+        corner(t * 3 + 2, c)
+        paintFloor(a, b, c)
+        for (const [p, q] of [[a, b], [b, c], [c, a]]) {
         const steps = Math.max(1, Math.ceil(p.distanceTo(q) / (cell * 0.5)))
         for (let s = 0; s <= steps; s += 1) {
           const f = s / steps
