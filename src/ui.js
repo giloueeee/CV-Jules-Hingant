@@ -73,6 +73,8 @@ export function createUI(canvas, world, controls, audio) {
   let projectLook = false
   let panelFocus = null
   let hoverHit = null
+  let lookAtHit = null
+  let pointer = null
   let boostUntil = 0
 
   const copy = () => ui[lang]
@@ -442,6 +444,10 @@ export function createUI(canvas, world, controls, audio) {
       return
     }
     const wall = WALL_OF[id]
+    if (!wallFocus && wall && id !== wall) {
+      focusPanel(id)
+      return
+    }
     if (!wallFocus && wall) {
       enterWall(wall)
       return
@@ -537,7 +543,7 @@ export function createUI(canvas, world, controls, audio) {
     }
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
     if (event.code === 'KeyM' && started && !blocksPlay()) setSound(!soundOn)
-    if (event.code === 'KeyE' && !blocksPlay() && targetId) tryActivate(targetId, hoverHit)
+    if (event.code === 'KeyE' && !blocksPlay() && targetId) tryActivate(targetId, lookAtHit)
   })
 
   function trapFocus(event, dialog) {
@@ -562,36 +568,44 @@ export function createUI(canvas, world, controls, audio) {
   })
 
   canvas.addEventListener('pointermove', (event) => {
+    pointer = { x: event.clientX, y: event.clientY }
     if (!wallFocus || blocksPlay() || !world) {
       hoverHit = null
+      if (!wallFocus) canvas.style.cursor = ''
       return
     }
     hoverHit = world.pick(event.clientX, event.clientY)
     canvas.style.cursor = panelFocus || hoverHit ? 'pointer' : 'default'
   })
 
+  // What the crosshair, or the free cursor, is pointing at. Standing nearby is not enough.
+  function aimedHit() {
+    if (!world || blocksPlay()) return null
+    if (isLocked()) return world.pick(window.innerWidth / 2, window.innerHeight / 2)
+    if (wallFocus) return hoverHit
+    if (!pointer) return null
+    return world.pick(pointer.x, pointer.y)
+  }
+
   canvas.addEventListener('looktap', (event) => {
     if (blocksPlay() || !world) return
-    // A close-up of a picture or a text plate is left by any click.
-    if (panelFocus) {
-      backToWall()
-      return
-    }
     const locked = isLocked()
     const x = locked ? window.innerWidth / 2 : event.detail.x
     const y = locked ? window.innerHeight / 2 : event.detail.y
     const hit = world.pick(x, y)
+    // A close-up stays only when the click lands on the other plate.
+    if (panelFocus) {
+      if (hit && hit.id !== panelFocus && hit.id !== wallFocus && WALL_OF[hit.id] === wallFocus) focusPanel(hit.id)
+      else backToWall()
+      return
+    }
     if (wallFocus) {
       if (hit && WALL_OF[hit.id]) tryActivate(hit.id, hit)
       else leaveWall()
       return
     }
     if (hit) tryActivate(hit.id, hit)
-    else {
-      const wall = world.wallNear(controls.position().x, controls.position().z)
-      if (wall) tryActivate(wall)
-      else if (!locked) lockPointer()
-    }
+    else if (!locked && !wallFocus) lockPointer()
   })
 
   // ------------------------------------------------------------ per frame
@@ -603,13 +617,9 @@ export function createUI(canvas, world, controls, audio) {
     setText(zoneLabel, copy().zones[zone])
 
     const busy = blocksPlay()
-    const wall = busy ? null : world.wallNear(here.x, here.z)
-    let aimed = null
-    if (!busy && isLocked()) aimed = world.pick(window.innerWidth / 2, window.innerHeight / 2)
-    const near = busy ? null : world.nearest(here.x, here.z, here.y)
-    if (wallFocus) targetId = hoverHit?.id || aimed?.id || null
-    else if (wall) targetId = wall
-    else targetId = aimed?.id || near?.id || null
+    const aimed = aimedHit()
+    lookAtHit = aimed
+    targetId = aimed?.id || null
     world.setActive(targetId)
     if (!wallFocus) canvas.style.cursor = ''
 
@@ -617,7 +627,7 @@ export function createUI(canvas, world, controls, audio) {
     const showPrompt = started && !busy && (targetId || wallFocus)
     setHidden(prompt, !showPrompt)
     if (panelFocus) setText(prompt, text.backToWall)
-    else if (hoverHit?.cv) setText(prompt, `${entries.about.actions[0].label[lang]}  ·  ${text.prompt}`)
+    else if (aimed?.cv) setText(prompt, `${entries.about.actions[0].label[lang]}  ·  ${text.prompt}`)
     else if (wallFocus && !targetId) setText(prompt, text.inspectHint)
     else if (targetId === 'wall-left' || targetId === 'wall-right') setText(prompt, text.inspectWall)
     else if (targetId === 'jetpack') setText(prompt, text.takeJetpack)

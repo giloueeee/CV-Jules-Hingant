@@ -7,8 +7,8 @@ const RIGHT = ['KeyD', 'ArrowRight']
 const BLOCKED_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, 'Space'])
 
 const EYE = 2.5
-const WALK = 11.1
-const RUN = 9
+const WALK = 9
+const RUN = 11
 const JET_SPEED = 7.4
 const JUMP = 8.2
 const GRAVITY = 26
@@ -176,7 +176,14 @@ export function createControls(camera, world, baseFov = camera.fov) {
     else if (thrust) rise += (JET_SPEED - rise) * (1 - Math.exp(-9 * dt))
     else rise = Math.max(-FALL_MAX, rise - GRAVITY * dt)
 
-    const nextFoot = foot + rise * dt
+    let nextFoot = foot + rise * dt
+    if (rise > 0) {
+      const lid = world.lidAt(pos.x, pos.z, foot)
+      if (lid != null && nextFoot + EYE > lid - 0.15) {
+        nextFoot = Math.max(foot, lid - EYE - 0.15)
+        rise = 0
+      }
+    }
     const stand = rise > 0 ? null : world.support(pos.x, pos.z, foot, nextFoot)
     if (stand != null) {
       foot = stand

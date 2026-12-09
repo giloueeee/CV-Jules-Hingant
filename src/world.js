@@ -953,7 +953,7 @@ export function createWorld(manager, getLang, options = {}) {
       holder.add(root)
       const tentX = places.make.x + tentNudge.x
       const tentZ = places.make.z + tentNudge.z
-      const hull = bodyMap(holder)
+      const hull = bodyMap(holder, 0.5, null, true)
       holder.position.set(tentX, TOP, tentZ)
       placeHull(hull, tentX, tentZ, tentYaw())
       const tentMesh = distLod(holder, tentLod.mid, tentLod.far)
@@ -1356,7 +1356,9 @@ export function createWorld(manager, getLang, options = {}) {
     const length = geos.body.boundingBox.max.z - geos.body.boundingBox.min.z
     craft.scale.setScalar((3.4 * 3) / length)
     const yaw = Math.atan2(pos.x - places.data.x, pos.z - places.data.z)
-    placeHull(bodyMap(craft), pos.x, pos.z, yaw)
+    // The feet sit on y = 0. Some wing tips hang below that.
+    // deck: the top skin is a floor, so a fall from above lands on the craft.
+    placeHull(bodyMap(craft, 0.5, 0, true), pos.x, pos.z, yaw)
     craft.position.set(pos.x, DATA_TOP, pos.z)
     craft.rotation.y = yaw
     const lod = distLod(craft, ornithopterLod.mid, ornithopterLod.far)
@@ -1366,7 +1368,10 @@ export function createWorld(manager, getLang, options = {}) {
   }
 
   // Cells where a mesh crosses body height. The open space under a roof stays free.
-  function bodyMap(root, cell = 0.5) {
+  // floor is the ground contact, in the same space as the mesh. Wings that dip
+  // below the feet must not pull that contact down, or the hull is never solid.
+  // withDeck also keeps the highest skin in each cell, so the top can be stood on.
+  function bodyMap(root, cell = 0.5, floor = null, withDeck = false) {
     root.updateMatrixWorld(true)
     const box = new THREE.Box3().setFromObject(root)
     const minX = box.min.x - cell
@@ -1374,7 +1379,9 @@ export function createWorld(manager, getLang, options = {}) {
     const cols = Math.ceil((box.max.x + cell - minX) / cell)
     const rows = Math.ceil((box.max.z + cell - minZ) / cell)
     const solid = new Uint8Array(cols * rows)
-    const base = box.min.y
+    const deck = withDeck ? new Float32Array(cols * rows) : null
+    if (deck) deck.fill(NaN)
+    const base = floor ?? box.min.y
     const mark = (x, y, z) => {
       const h = y - base
       if (h < 0.35 || h > 2.2) return
@@ -1382,6 +1389,42 @@ export function createWorld(manager, getLang, options = {}) {
       const row = Math.floor((z - minZ) / cell)
       if (col < 0 || row < 0 || col >= cols || row >= rows) return
       solid[row * cols + col] = 1
+    }
+    // Flat and sloping skin. The highest face in a cell is the one you land on.
+    const paintDeck = (a, b, c) => {
+      const ux = b.x - a.x
+      const uy = b.y - a.y
+      const uz = b.z - a.z
+      const vx = c.x - a.x
+      const vy = c.y - a.y
+      const vz = c.z - a.z
+      const nx = uy * vz - uz * vy
+      const ny = uz * vx - ux * vz
+      const nz = ux * vy - uy * vx
+      const len = Math.hypot(nx, ny, nz)
+      const det = ux * vz - uz * vx
+      if (len < 1e-6 || Math.abs(det) < 1e-4 || Math.abs(ny) / len < 0.2) return
+      const minTX = Math.min(a.x, b.x, c.x)
+      const maxTX = Math.max(a.x, b.x, c.x)
+      const minTZ = Math.min(a.z, b.z, c.z)
+      const maxTZ = Math.max(a.z, b.z, c.z)
+      const c0 = Math.max(0, Math.floor((minTX - minX) / cell))
+      const c1 = Math.min(cols - 1, Math.floor((maxTX - minX) / cell))
+      const r0 = Math.max(0, Math.floor((minTZ - minZ) / cell))
+      const r1 = Math.min(rows - 1, Math.floor((maxTZ - minZ) / cell))
+      for (let row = r0; row <= r1; row += 1) {
+        for (let col = c0; col <= c1; col += 1) {
+          const wx = minX + (col + 0.5) * cell - a.x
+          const wz = minZ + (row + 0.5) * cell - a.z
+          const s = (wx * vz - wz * vx) / det
+          const t = (wz * ux - wx * uz) / det
+          if (s < -0.02 || t < -0.02 || s + t > 1.02) continue
+          const y = a.y + s * uy + t * vy
+          if (y < base + 0.45) continue
+          const i = row * cols + col
+          if (Number.isNaN(deck[i]) || y > deck[i]) deck[i] = y
+        }
+      }
     }
     const a = new THREE.Vector3()
     const b = new THREE.Vector3()
@@ -1396,6 +1439,7 @@ export function createWorld(manager, getLang, options = {}) {
         corner(t * 3, a)
         corner(t * 3 + 1, b)
         corner(t * 3 + 2, c)
+        if (deck) paintDeck(a, b, c)
         for (const [p, q] of [[a, b], [b, c], [c, a]]) {
           const steps = Math.max(1, Math.ceil(p.distanceTo(q) / (cell * 0.5)))
           for (let s = 0; s <= steps; s += 1) {
@@ -1405,22 +1449,33 @@ export function createWorld(manager, getLang, options = {}) {
         }
       }
     })
-    return { cell, minX, minZ, cols, rows, solid }
+    return { cell, minX, minZ, cols, rows, solid, deck }
   }
 
   const hulls = []
   function placeHull(map, x, z, yaw) {
     const cos = Math.cos(yaw)
     const sin = Math.sin(yaw)
+    const indexAt = (wx, wz) => {
+      const dx = wx - x
+      const dz = wz - z
+      const col = Math.floor((dx * cos - dz * sin - map.minX) / map.cell)
+      const row = Math.floor((dx * sin + dz * cos - map.minZ) / map.cell)
+      if (col < 0 || row < 0 || col >= map.cols || row >= map.rows) return -1
+      return row * map.cols + col
+    }
     hulls.push({
       x, z, base: null,
       solidAt(wx, wz) {
-        const dx = wx - x
-        const dz = wz - z
-        const col = Math.floor((dx * cos - dz * sin - map.minX) / map.cell)
-        const row = Math.floor((dx * sin + dz * cos - map.minZ) / map.cell)
-        if (col < 0 || row < 0 || col >= map.cols || row >= map.rows) return false
-        return map.solid[row * map.cols + col] === 1
+        const i = indexAt(wx, wz)
+        return i >= 0 && map.solid[i] === 1
+      },
+      deckAt(wx, wz) {
+        if (!map.deck) return null
+        const i = indexAt(wx, wz)
+        if (i < 0) return null
+        const h = map.deck[i]
+        return Number.isNaN(h) ? null : h
       },
     })
   }
@@ -1428,6 +1483,15 @@ export function createWorld(manager, getLang, options = {}) {
     if (!citadel || citadel.floor == null) return -1
     const k = citadel.indexAt(x, z)
     return k >= 0 && citadel.cover[k] ? k : -1
+  }
+
+  function seatHull(hull) {
+    if (hull.base != null) return true
+    const rock = terrain.heightAt(hull.x, hull.z)
+    if (rock == null) return false
+    const dune = terrain.duneAt(hull.x, hull.z)
+    hull.base = dune != null && rock <= dune + 0.4 ? dune : rock
+    return true
   }
 
   function blocked(x, z, foot) {
@@ -1440,15 +1504,29 @@ export function createWorld(manager, getLang, options = {}) {
       if (dx * dx + dz * dz < blocker.r * blocker.r) return true
     }
     for (const hull of hulls) {
-      if (hull.base == null) {
-        const rock = terrain.heightAt(hull.x, hull.z)
-        if (rock == null) continue
-        const dune = terrain.duneAt(hull.x, hull.z)
-        hull.base = dune != null && rock <= dune + 0.4 ? dune : rock
-      }
-      if (foot < hull.base + 2.2 && hull.solidAt(x, z)) return true
+      if (!seatHull(hull)) continue
+      const deck = hull.deckAt(x, z)
+      const onDeck = deck != null && foot >= hull.base + deck - 0.35
+      if (!onDeck && foot < hull.base + 2.2 && hull.solidAt(x, z)) return true
+      // The skin overhead. Feet on the ground stay clear; a head in the roof does not.
+      const top = deck == null ? null : hull.base + deck
+      if (top != null && !onDeck && foot + 2.5 > top - 0.15 && foot < top - 0.15) return true
     }
     return false
+  }
+
+  // The lowest roof above the feet, so a climb stops under the skin.
+  function lidAt(x, z, foot) {
+    let lid = null
+    for (const hull of hulls) {
+      if (!seatHull(hull)) continue
+      const deck = hull.deckAt(x, z)
+      if (deck == null) continue
+      const top = hull.base + deck
+      if (top <= foot + 0.4) continue
+      if (lid == null || top < lid) lid = top
+    }
+    return lid
   }
 
   // Dune height only where the desert is the ground. On the range the rock wins.
@@ -1505,10 +1583,16 @@ export function createWorld(manager, getLang, options = {}) {
     // has to reach the sand before it counts.
     if (dune != null && fromFoot >= dune - 1.6 && fromFoot <= dune + 0.5 && toFoot <= fromFoot + 0.05) return dune
     let stand = null
-    for (const floor of floorsHere(x, z)) {
+    const consider = (floor) => {
       const lands = toFoot <= floor + 0.04 && fromFoot + 0.02 >= floor
       const stepUp = floor > fromFoot && floor <= fromFoot + 1.2 && toFoot <= fromFoot + 0.05
       if ((lands || stepUp) && (stand == null || floor > stand)) stand = floor
+    }
+    for (const floor of floorsHere(x, z)) consider(floor)
+    for (const hull of hulls) {
+      if (!seatHull(hull)) continue
+      const deck = hull.deckAt(x, z)
+      if (deck != null) consider(hull.base + deck)
     }
     return stand
   }
@@ -1578,6 +1662,7 @@ export function createWorld(manager, getLang, options = {}) {
     const hits = raycaster.intersectObjects(pickables, false)
     for (const hit of hits) {
       if (hit.object.userData.entryId && isShown(hit.object)) {
+        if (hit.object.userData.entryId === 'jetpack' && hit.distance > 4) return null
         const cv = hit.object.userData.cvButton
         const uv = hit.uv
         const onCv = Boolean(
@@ -1661,6 +1746,7 @@ export function createWorld(manager, getLang, options = {}) {
     floorsAt: floorsHere,
     canStride,
     support,
+    lidAt,
     hasJetpack: () => jetpackOn,
     collectJetpack,
     playSky,
